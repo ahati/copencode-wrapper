@@ -8,6 +8,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     tar \
     libatomic1 \
     libgtk-3-0 \
+    libx11-6 \
     && rm -rf /var/lib/apt/lists/*
 
 # Install OpenCode CLI binary directly

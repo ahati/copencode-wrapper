@@ -22,7 +22,9 @@ chmod +x "${INSTALL_DIR}/opencode"
 chmod +x "${INSTALL_DIR}/uninstall.sh"
 chmod +x "${INSTALL_DIR}/update.sh"
 
-
+# Build the image
+echo "Building Docker image..."
+bash "${INSTALL_DIR}/update.sh"
 
 # Create symlinks
 mkdir -p "${BIN_DIR}"
@@ -31,5 +33,5 @@ ln -sf "${INSTALL_DIR}/update.sh" "${BIN_DIR}/opencode-update"
 
 echo "Installation complete!"
 echo "Ensure '${BIN_DIR}' is in your PATH."
-echo "Run 'opencode --version' to initialize."
+echo "Run 'opencode --version' to get started."
 echo "Run 'opencode-update' to update to the latest version."

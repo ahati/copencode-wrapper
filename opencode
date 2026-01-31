@@ -17,7 +17,6 @@ CONTAINER_HOME="/home/opencode"
 CONTAINER_DATA="/data"
 CONTAINER_CACHE="/cache"
 
-
 # Ensure host directories exist
 mkdir -p "${XDG_DATA_HOME}/opencode"
 mkdir -p "${XDG_CACHE_HOME}/opencode"
@@ -39,55 +38,108 @@ else
     exit 1
 fi
 
-# Check if image exists, build if missing
+# Check if image exists
 if ! ${ENGINE} image exists "${IMAGE_NAME}" 2>/dev/null && ! ${ENGINE} image inspect "${IMAGE_NAME}" >/dev/null 2>&1; then
-    if [ -f "$(dirname "$0")/update.sh" ]; then
-        bash "$(dirname "$0")/update.sh"
-    else
-        echo "Image '${IMAGE_NAME}' not found and update.sh missing. Building latest..."
-        ${ENGINE} build -t "${IMAGE_NAME}:latest" -f "${CONTAINERFILE}" "${INSTALL_DIR}"
-    fi
+    echo "Error: Image '${IMAGE_NAME}' not found."
+    echo "Please run 'opencode-update' to build or update the image."
+    exit 1
 fi
 
 
-# VSCode Integration Detection
+# VSCode Integration Detection (Multi-Indicator)
+IS_VSCODE=false
+[ "$TERM_PROGRAM" = "vscode" ] && IS_VSCODE=true
+[ -n "$(env | grep '^VSCODE_')" ] && IS_VSCODE=true
+
 VSCODE_FLAGS=""
-if [ -n "$VSCODE_IPC_HOOK_CLI" ]; then
-    # Pass host network to container to allow extension communication
+
+if [ "$IS_VSCODE" = true ]; then
+    # Always use host network for VSCode integration
     VSCODE_FLAGS="--network host"
     
-    # Map VSCode environment variables
+    # Pass all VSCode-related environment variables
     while IFS='=' read -r name value; do
-        if [[ $name == VSCODE_* ]]; then
+        if [[ $name == VSCODE_* ]] || [ "$name" = "TERM_PROGRAM" ]; then
             VSCODE_FLAGS="${VSCODE_FLAGS} -e ${name}=${value}"
         fi
     done < <(env)
-
-    # Mount IPC socket
-    if [ -S "$VSCODE_IPC_HOOK_CLI" ]; then
-        VSCODE_FLAGS="${VSCODE_FLAGS} -v ${VSCODE_IPC_HOOK_CLI}:${VSCODE_IPC_HOOK_CLI}"
-    fi
-
-    # Detect 'code' path dynamically
+    
+    # Extract and validate VSCode file/socket paths
+    declare -a vscode_paths=()
+    
+    while IFS='=' read -r name value; do
+        if [[ $name == VSCODE_* && $value == /* ]]; then
+            # Validate path exists
+            if [ ! -e "$value" ] && [ ! -S "$value" ]; then
+                echo "Error: VSCode path does not exist: $value" >&2
+                echo "       Verify VSCode is properly installed" >&2
+                exit 1
+            fi
+            
+            # Validate path is readable
+            if [ ! -r "$value" ]; then
+                echo "Error: VSCode path not readable: $value" >&2
+                echo "       Check file permissions for VSCode resources" >&2
+                exit 1
+            fi
+            
+            vscode_paths+=("$value")
+        fi
+    done < <(env)
+    
+    # Mount individual files/sockets (not parent directories)
+    declare -a mounted_paths=()
+    
+    for path in "${vscode_paths[@]}"; do
+        # Skip if this path is already covered by another mount
+        skip=false
+        for mounted in "${mounted_paths[@]}"; do
+            if [[ "$path" == "$mounted"/* ]]; then
+                skip=true
+                break
+            fi
+        done
+        
+        if [ "$skip" = true ]; then
+            continue
+        fi
+        
+        # Mount based on file type
+        if [ -S "$path" ] || [ -f "$path" ] || [ -d "$path" ]; then
+            VSCODE_FLAGS="${VSCODE_FLAGS} -v ${path}:${path}"
+        fi
+        
+        mounted_paths+=("$path")
+    done
+    
+    # Detect and mount VSCode binary
     CODE_PATH=$(which code 2>/dev/null || true)
     if [ -n "$CODE_PATH" ]; then
         REAL_CODE_PATH=$(readlink -f "$CODE_PATH")
-        # Usually /usr/share/code/bin/code or /snap/code/current/usr/share/code/bin/code
-        # We need the parent 'bin' and the 'resources' sibling
         CODE_BIN_DIR=$(dirname "$REAL_CODE_PATH")
         VSCODE_RESOURCES_DIR=$(dirname "$CODE_BIN_DIR")
         
-        if [ -d "$VSCODE_RESOURCES_DIR" ]; then
-            VSCODE_FLAGS="${VSCODE_FLAGS} -v ${VSCODE_RESOURCES_DIR}:${VSCODE_RESOURCES_DIR}"
-            VSCODE_FLAGS="${VSCODE_FLAGS} -v ${CODE_PATH}:${CODE_PATH}"
+        # Validate paths exist
+        if [ ! -f "$REAL_CODE_PATH" ]; then
+            echo "Error: VSCode binary not found at: $REAL_CODE_PATH" >&2
+            echo "       Verify VSCode is installed and in PATH" >&2
+            exit 1
         fi
+        
+        if [ ! -d "$VSCODE_RESOURCES_DIR" ]; then
+            echo "Error: VSCode resources directory not found: $VSCODE_RESOURCES_DIR" >&2
+            echo "       Check VSCode installation" >&2
+            exit 1
+        fi
+        
+        VSCODE_FLAGS="${VSCODE_FLAGS} -v ${REAL_CODE_PATH}:${REAL_CODE_PATH}"
+        VSCODE_FLAGS="${VSCODE_FLAGS} -v ${VSCODE_RESOURCES_DIR}:${VSCODE_RESOURCES_DIR}"
+        mounted_paths+=("$REAL_CODE_PATH")
+        mounted_paths+=("$VSCODE_RESOURCES_DIR")
     fi
 fi
 
 # Run the container
-# -v $PWD:$PWD: Workdir
-# -v XDG directories: Persistence (Mounted outside HOME to keep HOME clean)
-# -e HOME: Set to internal container home
 exec ${ENGINE} run -it --rm \
     ${ENGINE_FLAGS} \
     ${VSCODE_FLAGS} \
