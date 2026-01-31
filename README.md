@@ -18,7 +18,12 @@ The solution uses a "transparent wrapper" strategy with focused isolation and op
         - `XDG_DATA_HOME/opencode` -> `/data`
         - `XDG_CACHE_HOME/opencode` -> `/cache`
     - **Isolation**: Uses an internal `/home/opencode` directory for temporary files.
-3.  **Lifecycle Management**:
+3.  **VSCode Integration**:
+    - Detects if running inside VSCode (via `VSCODE_IPC_HOOK_CLI`).
+    - Dynamically detects the host's `code` binary and resources.
+    - Mounts the VSCode IPC socket and binary for "Open in Editor" support.
+    - Uses `--network host` on Linux for seamless extension communication.
+4.  **Lifecycle Management**:
     - `install.sh`: Deploys the wrapper to `~/.local/share/opencode-cli`.
     - `update.sh`: Fetches the latest version, builds a version-tagged image (e.g., `opencode-cli:1.1.48`), and updates the `latest` tag.
     - `uninstall.sh`: Removes the installation and cleans up images.

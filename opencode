@@ -50,12 +50,47 @@ if ! ${ENGINE} image exists "${IMAGE_NAME}" 2>/dev/null && ! ${ENGINE} image ins
 fi
 
 
+# VSCode Integration Detection
+VSCODE_FLAGS=""
+if [ -n "$VSCODE_IPC_HOOK_CLI" ]; then
+    # Pass host network to container to allow extension communication
+    VSCODE_FLAGS="--network host"
+    
+    # Map VSCode environment variables
+    while IFS='=' read -r name value; do
+        if [[ $name == VSCODE_* ]]; then
+            VSCODE_FLAGS="${VSCODE_FLAGS} -e ${name}=${value}"
+        fi
+    done < <(env)
+
+    # Mount IPC socket
+    if [ -S "$VSCODE_IPC_HOOK_CLI" ]; then
+        VSCODE_FLAGS="${VSCODE_FLAGS} -v ${VSCODE_IPC_HOOK_CLI}:${VSCODE_IPC_HOOK_CLI}"
+    fi
+
+    # Detect 'code' path dynamically
+    CODE_PATH=$(which code 2>/dev/null || true)
+    if [ -n "$CODE_PATH" ]; then
+        REAL_CODE_PATH=$(readlink -f "$CODE_PATH")
+        # Usually /usr/share/code/bin/code or /snap/code/current/usr/share/code/bin/code
+        # We need the parent 'bin' and the 'resources' sibling
+        CODE_BIN_DIR=$(dirname "$REAL_CODE_PATH")
+        VSCODE_RESOURCES_DIR=$(dirname "$CODE_BIN_DIR")
+        
+        if [ -d "$VSCODE_RESOURCES_DIR" ]; then
+            VSCODE_FLAGS="${VSCODE_FLAGS} -v ${VSCODE_RESOURCES_DIR}:${VSCODE_RESOURCES_DIR}"
+            VSCODE_FLAGS="${VSCODE_FLAGS} -v ${CODE_PATH}:${CODE_PATH}"
+        fi
+    fi
+fi
+
 # Run the container
 # -v $PWD:$PWD: Workdir
 # -v XDG directories: Persistence (Mounted outside HOME to keep HOME clean)
 # -e HOME: Set to internal container home
 exec ${ENGINE} run -it --rm \
     ${ENGINE_FLAGS} \
+    ${VSCODE_FLAGS} \
     -v "$PWD":"$PWD" \
     -w "$PWD" \
     -v "${XDG_DATA_HOME}/opencode":"${CONTAINER_DATA}" \
