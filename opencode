@@ -12,37 +12,50 @@ XDG_CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}"
 XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-${HOME}/.config}"
 
 # Container internal paths
-# We use /home/node as HOME, but we DO NOT mount anything under it to avoid
-# Docker creating root-owned intermediate directories (like .local)
-CONTAINER_HOME="/home/node"
+# We use /home/opencode as HOME
+CONTAINER_HOME="/home/opencode"
 CONTAINER_DATA="/data"
 CONTAINER_CACHE="/cache"
+
 
 # Ensure host directories exist
 mkdir -p "${XDG_DATA_HOME}/opencode"
 mkdir -p "${XDG_CACHE_HOME}/opencode"
 
-# Check if image exists, build if missing
-if ! podman image exists "${IMAGE_NAME}"; then
-    echo "Image '${IMAGE_NAME}' not found. Building..."
-    if [ -f "${CONTAINERFILE}" ]; then
-        podman build -t "${IMAGE_NAME}" -f "${CONTAINERFILE}" "${INSTALL_DIR}"
-    elif [ -f "$(dirname "$0")/Containerfile" ]; then
-        # Fallback for running from source/repo
-        podman build -t "${IMAGE_NAME}" -f "$(dirname "$0")/Containerfile" "$(dirname "$0")"
-    else
-        echo "Error: Containerfile not found. Cannot build image."
+# Detection logic for Podman/Docker
+if command -v podman >/dev/null 2>&1; then
+    ENGINE="podman"
+    ENGINE_FLAGS="--userns=keep-id"
+elif command -v docker >/dev/null 2>&1; then
+    ENGINE="docker"
+    # Basic check for rootless Docker or if user is in docker group
+    if ! docker ps >/dev/null 2>&1; then
+        echo "Error: Docker found but current user cannot run it (try adding user to 'docker' group)."
         exit 1
+    fi
+    ENGINE_FLAGS="--user $(id -u):$(id -g)"
+else
+    echo "Error: No container engine (podman or docker) found."
+    exit 1
+fi
+
+# Check if image exists, build if missing
+if ! ${ENGINE} image exists "${IMAGE_NAME}" 2>/dev/null && ! ${ENGINE} image inspect "${IMAGE_NAME}" >/dev/null 2>&1; then
+    if [ -f "$(dirname "$0")/update.sh" ]; then
+        bash "$(dirname "$0")/update.sh"
+    else
+        echo "Image '${IMAGE_NAME}' not found and update.sh missing. Building latest..."
+        ${ENGINE} build -t "${IMAGE_NAME}:latest" -f "${CONTAINERFILE}" "${INSTALL_DIR}"
     fi
 fi
 
+
 # Run the container
-# --userns=keep-id: Maps host user to container user
 # -v $PWD:$PWD: Workdir
 # -v XDG directories: Persistence (Mounted outside HOME to keep HOME clean)
 # -e HOME: Set to internal container home
-exec podman run -it --rm \
-    --userns=keep-id \
+exec ${ENGINE} run -it --rm \
+    ${ENGINE_FLAGS} \
     -v "$PWD":"$PWD" \
     -w "$PWD" \
     -v "${XDG_DATA_HOME}/opencode":"${CONTAINER_DATA}" \

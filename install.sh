@@ -15,16 +15,21 @@ echo "Copying files to ${INSTALL_DIR}..."
 cp "${SOURCE_DIR}/Containerfile" "${INSTALL_DIR}/"
 cp "${SOURCE_DIR}/opencode" "${INSTALL_DIR}/"
 cp "${SOURCE_DIR}/uninstall.sh" "${INSTALL_DIR}/"
+cp "${SOURCE_DIR}/update.sh" "${INSTALL_DIR}/"
 
 # Setup executable
 chmod +x "${INSTALL_DIR}/opencode"
 chmod +x "${INSTALL_DIR}/uninstall.sh"
+chmod +x "${INSTALL_DIR}/update.sh"
 
 
-# Create symlink
+
+# Create symlinks
 mkdir -p "${BIN_DIR}"
 ln -sf "${INSTALL_DIR}/opencode" "${BIN_DIR}/opencode"
+ln -sf "${INSTALL_DIR}/update.sh" "${BIN_DIR}/opencode-update"
 
 echo "Installation complete!"
 echo "Ensure '${BIN_DIR}' is in your PATH."
 echo "Run 'opencode --version' to initialize."
+echo "Run 'opencode-update' to update to the latest version."

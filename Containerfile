@@ -1,17 +1,21 @@
-FROM docker.io/library/node:20-slim
+FROM docker.io/library/debian:bookworm-slim
 
-# Install system dependencies if needed (e.g., git is often required for agent tools)
+# Install dependencies for downloading and running the binary
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    git \
     ca-certificates \
+    curl \
+    git \
+    tar \
     && rm -rf /var/lib/apt/lists/*
 
-# Install OpenCode CLI globally
-RUN npm install -g opencode-ai
+# Install OpenCode CLI binary directly
+RUN curl -fsSL https://opencode.ai/install | bash -s -- --no-modify-path && \
+    mv /root/.opencode/bin/opencode /usr/local/bin/opencode && \
+    rm -rf /root/.opencode && \
+    mkdir -p /home/opencode && chmod 777 /home/opencode
 
-# Set a default working directory for raw container usage
-# This acts as a safe fallback if the container is run without directory mounts
+# Set default working directory
 WORKDIR /workspace
 
-# Entrypoint to the CLI
+# Entrypoint
 ENTRYPOINT ["opencode"]

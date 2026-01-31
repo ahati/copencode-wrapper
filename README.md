@@ -5,63 +5,50 @@ The goal of this project is to provide a **standalone, containerized version of 
 It allows you to run OpenCode without polluting your host system's global npm packages, while maintaining access to your projects and persistent data.
 
 ## Design
-The solution uses a "transparent wrapper" strategy with focused isolation:
+The solution uses a "transparent wrapper" strategy with focused isolation and optimization:
 
-1.  **Containerized Environment**: The tool runs inside a lightweight `node:20-slim` container.
+1.  **Multi-Engine Support**: Automatically detects and uses **Podman**, **Docker (rootless)**, or **Docker**.
+    - It prioritizes Podman (uses `--userns=keep-id`) then falls back to Docker (uses `--user`).
+2.  **Optimized Environment**: Uses `debian:bookworm-slim` and installs the OpenCode binary directly. 
+    - **Size Reduction**: ~470MB (down from 2GB).
+
 2.  **Granular Helper Script (`opencode`)**:
-    - **Auto-Build**: Automatically builds the container image (`opencode-cli`) if it's missing.
-    - **Focused Mounting**:
-        - **Workdir**: Mounts `$PWD` to `$PWD` so you can run it anywhere.
-        - **Persistence**: Maps Host XDG directories to specific container paths:
-            - `XDG_DATA_HOME/opencode` -> `/data`
-            - `XDG_CACHE_HOME/opencode` -> `/cache`
-        - **Clean Home**: Uses the container's native `/home/node` as `HOME` to avoid permission conflicts, ensuring a stable runtime environment.
-    - **User Mapping**: Uses `--userns=keep-id` (Podman) to ensure file ownership on the host remains correct (your user, not root).
-
+    - **Workdir**: Mounts `$PWD` to `$PWD`.
+    - **Persistence**: Maps Host XDG directories to specific container paths:
+        - `XDG_DATA_HOME/opencode` -> `/data`
+        - `XDG_CACHE_HOME/opencode` -> `/cache`
+    - **Isolation**: Uses an internal `/home/opencode` directory for temporary files.
 3.  **Lifecycle Management**:
     - `install.sh`: Deploys the wrapper to `~/.local/share/opencode-cli`.
-    - `uninstall.sh`: Removes the installation and cleans up the Docker image.
+    - `update.sh`: Fetches the latest version, builds a version-tagged image (e.g., `opencode-cli:1.1.48`), and updates the `latest` tag.
+    - `uninstall.sh`: Removes the installation and cleans up images.
 
 ## Walkthrough
 
 ### Installation
-To install the wrapper permanently:
-
-1.  Run the install script:
-    ```bash
-    ./install.sh
-    ```
-2.  Ensure `~/.local/bin` is in your `PATH`.
-
-### Usage
-Run `opencode` as if it were a local binary:
+To install:
 
 ```bash
-# Initialize OpenCode
-opencode /init
+./install.sh
+```
 
-# Run the agent
+### Usage
+Run `opencode` just like a local binary:
+
+```bash
+opencode --version
 opencode
 ```
 
-### Uninstallation
-To remove the tool and the container image:
+### Updating
+To update OpenCode to the latest version:
 
 ```bash
-# Run the uninstall script from the source directory
-./uninstall.sh
-
-# OR from the install location (if installed)
-~/.local/share/opencode-cli/uninstall.sh
+opencode-update
 ```
 
-### How it Works Under the Hood
-When you run `opencode`:
-1.  It checks for the `opencode-cli` image.
-2.  If missing, it triggers a `podman build` using the embedded `Containerfile`.
-3.  It runs the container with:
-    - `HOME=/home/node` (Internal container home)
-    - `XDG_DATA_HOME=/data` (Mapped from host)
-    - `XDG_CACHE_HOME=/cache` (Mapped from host)
-    - `PWD` mapped nicely.
-This ensures user data persists across runs (server connections, history), but temporary config files generated during runtime do not clutter your host home directory.
+### Uninstallation
+```bash
+./uninstall.sh
+```
+
